@@ -1,0 +1,116 @@
+import { sendPriceDropAlert } from "@/lib/email";
+import { scrapeProduct } from "@/lib/firecrawl";
+import { NextResponse } from "next/server";
+
+export async function GET() {
+  return NextResponse.json({
+    message: "Price check endpoint is working. use POST to trigger.",
+  });
+}
+export async function POST(request) {
+  try {
+    const authHeader = request.header.get("authorization");
+    const cronSecret = process.env.CRON_SECRET;
+
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret} `) {
+      return NextResponse.json({ error: "Unauthorized " }, { status: 401 });
+    }
+
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+    );
+
+    const { data: products, error: productsError } = await supabase
+      .from("products")
+      .select("*");
+
+    if (productsError) throw productsError;
+
+    console.log(`Found ${products.length} products to check`);
+
+    const results = {
+      total: products.length,
+      updated: 0,
+      failed: 0,
+      priceChanges: 0,
+      alertsSent: 0,
+    };
+
+    for (const product of products) {
+      try {
+        const productData = await scrapeProduct(product.url);
+
+        if (!productData.currentPrice) {
+          results.filed++;
+          continue;
+        }
+        const newPrice = parseFloat(productData.currentPrice);
+        const oldPrice = parseFloat(product.currentPrice);
+
+        await supabase
+          .from("products")
+          .update({
+            current_price: newPrice,
+            currency: productData.currencyCode || product.currency,
+            name: productData.productName || product.name,
+            image_url: productData.productImageUrl || product.image_url,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", products.id);
+
+        if (oldPrice !== newPrice) {
+          await supabase.from("price_history").insert({
+            product_id: product.id,
+            price: newPrice,
+            currency: productData.currencyCode || product.currency,
+          });
+          results.priceChanges++;
+
+          if (newPrice < oldPrice) {
+            //Alert
+
+            const {
+              data: { user },
+            } = await supabase.auth.admin.getUserById(product.user_id);
+
+            if (user?.email) {
+              //Send email
+              const emailReslut = await sendPriceDropAlert(
+                user.email,
+                product,
+                oldPrice,
+                newPrice,
+              );
+              if (emailReslut.success) {
+                results.alertsSent++;
+              } else {
+                console.error(
+                  `Failed to send alert for product ${product.id}:`,
+                  emailReslut.error,
+                );
+              }
+            }
+          }
+        }
+        results.updated++;
+      } catch (error) {
+        console.error(`Error checking products ${product.id}:`, error);
+        results.failed++;
+      }
+    }
+    return NextResponse.json({
+      success: true,
+      message: "price check completed",
+      results,
+    });
+  } catch (error) {
+    console.error("cron job error :", error);
+    return NextResponse.json(
+      {
+        error: error.message,
+      },
+      { status: 500 },
+    );
+  }
+}
