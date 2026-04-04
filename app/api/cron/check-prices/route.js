@@ -41,15 +41,20 @@ export async function POST(request) {
 
     for (const product of products) {
       try {
+        console.log(`Scraping product: ${product.name} - ${product.url}`);
         const productData = await scrapeProduct(product.url);
+        console.log(`Scraped data:`, JSON.stringify(productData));
 
         if (!productData.currentPrice) {
+          console.log(`No price found for ${product.name}`);
           results.failed++;
           continue;
         }
 
         const newPrice = parseFloat(productData.currentPrice);
         const oldPrice = parseFloat(product.current_price);
+
+        console.log(`Price comparison: old=${oldPrice} new=${newPrice}`);
 
         await supabase
           .from("products")
