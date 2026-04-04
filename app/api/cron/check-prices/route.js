@@ -1,5 +1,6 @@
 import { sendPriceDropAlert } from "@/lib/email";
 import { scrapeProduct } from "@/lib/firecrawl";
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 export async function GET() {
@@ -9,10 +10,10 @@ export async function GET() {
 }
 export async function POST(request) {
   try {
-    const authHeader = request.header.get("authorization");
+    const authHeader = request.headers.get("authorization");
     const cronSecret = process.env.CRON_SECRET;
 
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret} `) {
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json({ error: "Unauthorized " }, { status: 401 });
     }
 
@@ -42,11 +43,11 @@ export async function POST(request) {
         const productData = await scrapeProduct(product.url);
 
         if (!productData.currentPrice) {
-          results.filed++;
+          results.failed++;
           continue;
         }
         const newPrice = parseFloat(productData.currentPrice);
-        const oldPrice = parseFloat(product.currentPrice);
+        const oldPrice = parseFloat(product.current_Price);
 
         await supabase
           .from("products")
@@ -57,7 +58,7 @@ export async function POST(request) {
             image_url: productData.productImageUrl || product.image_url,
             updated_at: new Date().toISOString(),
           })
-          .eq("id", products.id);
+          .eq("id", product.id);
 
         if (oldPrice !== newPrice) {
           await supabase.from("price_history").insert({
