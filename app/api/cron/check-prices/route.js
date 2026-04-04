@@ -5,16 +5,17 @@ import { NextResponse } from "next/server";
 
 export async function GET() {
   return NextResponse.json({
-    message: "Price check endpoint is working. use POST to trigger.",
+    message: "Price check endpoint is working. Use POST to trigger.",
   });
 }
+
 export async function POST(request) {
   try {
     const authHeader = request.headers.get("authorization");
     const cronSecret = process.env.CRON_SECRET;
 
     if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: "Unauthorized " }, { status: 401 });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const supabase = createClient(
@@ -46,8 +47,9 @@ export async function POST(request) {
           results.failed++;
           continue;
         }
+
         const newPrice = parseFloat(productData.currentPrice);
-        const oldPrice = parseFloat(product.current_Price);
+        const oldPrice = parseFloat(product.current_price);
 
         await supabase
           .from("products")
@@ -69,26 +71,23 @@ export async function POST(request) {
           results.priceChanges++;
 
           if (newPrice < oldPrice) {
-            //Alert
-
             const {
               data: { user },
             } = await supabase.auth.admin.getUserById(product.user_id);
 
             if (user?.email) {
-              //Send email
-              const emailReslut = await sendPriceDropAlert(
+              const emailResult = await sendPriceDropAlert(
                 user.email,
                 product,
                 oldPrice,
                 newPrice,
               );
-              if (emailReslut.success) {
+              if (emailResult.success) {
                 results.alertsSent++;
               } else {
                 console.error(
                   `Failed to send alert for product ${product.id}:`,
-                  emailReslut.error,
+                  emailResult.error,
                 );
               }
             }
@@ -96,22 +95,18 @@ export async function POST(request) {
         }
         results.updated++;
       } catch (error) {
-        console.error(`Error checking products ${product.id}:`, error);
+        console.error(`Error checking product ${product.id}:`, error);
         results.failed++;
       }
     }
+
     return NextResponse.json({
       success: true,
-      message: "price check completed",
+      message: "Price check completed",
       results,
     });
   } catch (error) {
-    console.error("cron job error :", error);
-    return NextResponse.json(
-      {
-        error: error.message,
-      },
-      { status: 500 },
-    );
+    console.error("Cron job error:", error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
